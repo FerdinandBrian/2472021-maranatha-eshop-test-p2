@@ -12,13 +12,13 @@ docker compose --profile dev up -d minio minio-init # MinIO only if touching upl
 
 bun run db:migrate && bun run db:seed              # from repo root
 bun run dev                                        # api :8787 + web :5173 (Vite proxies /api)
-cd apps/api && bun test                            # preferred; see Testing & QA
+cd apps/api && bun test                            # unit + integration; see docs/testing.md
 bun run build                                      # build all workspaces (shared has none)
-bun run check --filter web                         # svelte-check — the repo's only typecheck
+bun run --filter web check                         # svelte-check (web); API: bun run typecheck
 scripts/smoke.sh http://localhost:5173             # E2E: order → admin approve → paid
 ```
 
-There is no root lint script and no tsc emit step — Bun executes TS directly; API/shared code is typechecked only by editors/IDE (both extend `tsconfig.base.json`: strict + `noUncheckedIndexedAccess`). Only `apps/web` has a `check` script (`svelte-check`).
+There is no root lint script and no tsc emit step — Bun executes TS directly. API code (`src` + `tests`) is typechecked by `bun run typecheck` (`tsc --noEmit`; extends `tsconfig.base.json`: strict + `noUncheckedIndexedAccess`); `apps/web` uses `svelte-check` via its `check` script. Both run in CI.
 
 ## Architecture & Data Flow
 
@@ -92,11 +92,14 @@ browser ──/api/*──▶ SvelteKit (Vite dev proxy or hooks.server.ts rever
 - **Bun is the required runtime** (`engines.bun >=1.1`), for dev, tests, and Docker (`oven/bun:1`); SvelteKit uses adapter-bun (SSR server `apps/web/build/index.js`).
 - **Single package manager**: Bun only; keep `bun.lock` committed (Docker installs use `--frozen-lockfile`).
 - `apps/web/.npmrc` has `engine-strict=true`. Dockerfiles copy `package.json` files + `bun.lock` before installing, then copy sources — preserve that layer order.
-- No CI config in repo; verification is local tests + `scripts/smoke.sh`.
+- CI: `.github/workflows/ci.yml` (push to `main` + all PRs) — jobs `api` (typecheck, unit, integration), `web` (svelte-check), `e2e` (Playwright), `docker` (GHCR push on `main`).
 
 ## Testing & QA
 
-- Framework: `bun:test` (`apps/api/tests/`, ~8 files); run `cd apps/api && bun test`. The root `bun run test` runs `bun test apps/api/tests` but `runMigrations()` resolves `./drizzle` from cwd, so **run tests from `apps/api`** to avoid a missing-migrations failure.
-- Tests hit **real MySQL** (`mysql-test` container, DSN hardcoded `mysql://root:root@localhost:3308/maranatha_test` in `tests/setup.ts`): full migrations + seed on `beforeAll`, `resetToSeed()` (`DELETE` + re-seed) between state-sensitive cases. No coverage tooling, no Playwright/E2E in-repo (only `scripts/smoke.sh`).
-- Pattern: `buildApp({...}).request(path, init)` — add new API tests this way, asserting exact `{ error: "CODE" }` bodies and cookie behavior.
-- Run `bun run check --filter web` (svelte-check) after touching web code; no equivalent exists for API — rely on editor diagnostics or `tsc --noEmit -p apps/api` if needed.
+**Full guide (Indonesian): [docs/testing.md](docs/testing.md)** — test map, how to run/write tests, error contract, troubleshooting.
+
+- Framework: `bun:test`; unit tests in `apps/api/tests/unit/` (no DB/network, never import `src/index.ts`), integration tests in `apps/api/tests/*.test.ts`; run `cd apps/api && bun test`. The root `bun run test` runs `bun test apps/api/tests` but `runMigrations()` resolves `./drizzle` from cwd, so **run tests from `apps/api`** to avoid a missing-migrations failure.
+- Integration tests hit **real MySQL** (`mysql-test` container, DSN hardcoded `mysql://root:root@localhost:3308/maranatha_test` in `tests/setup.ts`): full migrations + seed on `beforeAll`, `resetToSeed()` (`DELETE` + re-seed) between state-sensitive cases. Type raw queries as `pool.query<Rows<T>>` (`Rows` from `tests/setup.ts`).
+- Pattern: `buildApp({...}).request(path, init)` — add new API tests this way, asserting exact `{ error: "CODE" }` bodies and cookie behavior. Mock module functions with `spyOn(namespace, fn)` + `mockRestore()`, not `mock.module()`.
+- E2E: Playwright in `apps/web/e2e/*.spec.ts` (`cd apps/web && bunx playwright test`); `playwright.config.ts` starts API + web itself and uses the **dev** DB (:3306). Call `waitForHydration(page)` before clicking. Never run `bun test` inside `apps/web` (Bun picks up `*.spec.ts`).
+- Typecheck: `bun run typecheck` (API, `tsc --noEmit`) and `bun run --filter web check` (svelte-check; note `bun run check --filter web` does not work).
