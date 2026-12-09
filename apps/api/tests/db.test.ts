@@ -8,6 +8,9 @@ let pool: ReturnType<typeof getTestPool>;
 beforeAll(async () => {
   await setupTestDb();
   pool = getTestPool();
+  // file test lain (mis. admin-products) bisa meninggalkan produk tambahan di DB;
+  // kembalikan ke kondisi seed agar hitungan "8 produk" tidak bergantung urutan file
+  await resetToSeed();
 });
 
 type CountRow = { c: number };

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { setupTestDb, getTestPool, teardownTestDb } from "./setup";
+import { setupTestDb, getTestPool, teardownTestDb, resetToSeed } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
 import { createS3Presigner, type UploadPresigner } from "../src/lib/s3";
@@ -147,6 +147,146 @@ describe("admin products CRUD", () => {
       body: JSON.stringify({ price: 1 }),
     });
     expect(res404.status).toBe(404);
+  });
+});
+
+describe("admin products → tampilan publik", () => {
+  type PublicProduct = {
+    id: number;
+    name: string;
+    description: string;
+    price: number;
+    stock: number;
+    imageUrl: string;
+    isActive: boolean;
+  };
+
+  async function createProduct(app: ReturnType<typeof buildApp>): Promise<number> {
+    const res = await app.request("/api/admin/products", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        name: "Produk Lama",
+        description: "deskripsi lama",
+        price: 10000,
+        stock: 4,
+        imageUrl: "https://images.unsplash.com/photo-lama?w=800",
+      }),
+    });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { id: number }).id;
+  }
+
+  function patch(app: ReturnType<typeof buildApp>, id: number, body: unknown) {
+    return app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function publicList(app: ReturnType<typeof buildApp>): Promise<PublicProduct[]> {
+    return ((await (await app.request("/api/products")).json()) as { items: PublicProduct[] }).items;
+  }
+
+  test("update semua field → list & detail publik menampilkan nilai baru", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const id = await createProduct(app);
+
+    const updated = {
+      name: "Produk Baru",
+      description: "deskripsi baru",
+      price: 25000,
+      stock: 9,
+      imageUrl: "https://images.unsplash.com/photo-baru?w=800",
+    };
+    const res = await patch(app, id, updated);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const expected = { id, ...updated, isActive: true };
+    expect((await publicList(app)).find((p) => p.id === id)).toEqual(expected);
+
+    const detail = await app.request(`/api/products/${id}`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toEqual(expected);
+  });
+
+  test("patch sebagian hanya mengubah field yang dikirim", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const id = await createProduct(app);
+
+    expect((await patch(app, id, { price: 12345 })).status).toBe(200);
+
+    const p = (await publicList(app)).find((x) => x.id === id)!;
+    expect(p.price).toBe(12345);
+    expect(p.name).toBe("Produk Lama");
+    expect(p.description).toBe("deskripsi lama");
+    expect(p.stock).toBe(4);
+  });
+
+  test("arsip → hilang dari list & detail publik (404), tetap ada di admin; aktifkan lagi → muncul kembali", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const id = await createProduct(app);
+    const countBefore = (await publicList(app)).length;
+
+    expect((await patch(app, id, { isActive: false })).status).toBe(200);
+
+    const afterArchive = await publicList(app);
+    expect(afterArchive.some((p) => p.id === id)).toBe(false);
+    expect(afterArchive.length).toBe(countBefore - 1);
+    const detail = await app.request(`/api/products/${id}`);
+    expect(detail.status).toBe(404);
+    expect(await detail.json()).toEqual({ error: "NOT_FOUND" });
+
+    const adminList = (await (
+      await app.request("/api/admin/products", { headers: { cookie } })
+    ).json()) as { items: PublicProduct[] };
+    expect(adminList.items.find((p) => p.id === id)?.isActive).toBe(false);
+
+    expect((await patch(app, id, { isActive: true })).status).toBe(200);
+    expect((await publicList(app)).some((p) => p.id === id)).toBe(true);
+    expect((await app.request(`/api/products/${id}`)).status).toBe(200);
+  });
+
+  test("produk diarsip tidak bisa dipesan → 400 PRODUCT_UNAVAILABLE", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const id = await createProduct(app);
+    await patch(app, id, { isActive: false });
+
+    const res = await app.request("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customerName: "Budi",
+        customerEmail: "budi@example.com",
+        customerPhone: "081234567890",
+        shippingAddress: "Jl. Melati No. 10, Bandung",
+        items: [{ productId: id, qty: 1 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "PRODUCT_UNAVAILABLE" });
+  });
+
+  test("patch nilai tidak valid → 400 VALIDATION, data tidak berubah", async () => {
+    await resetToSeed();
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const id = await createProduct(app);
+
+    for (const body of [{ price: -1 }, { stock: 1.5 }, { name: "" }, { imageUrl: "bukan-url" }]) {
+      const res = await patch(app, id, body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "VALIDATION" });
+    }
+    const p = (await publicList(app)).find((x) => x.id === id)!;
+    expect(p.price).toBe(10000);
+    expect(p.stock).toBe(4);
+    expect(p.name).toBe("Produk Lama");
   });
 });
 

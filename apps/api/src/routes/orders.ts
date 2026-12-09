@@ -10,6 +10,17 @@ import { createOrderSchema } from "shared";
 
 type OrderItem = { productName: string; unitPrice: number; qty: number; lineTotal: number };
 
+/**
+ * Drizzle membungkus error mysql2 ("Failed query: ..."); kode ER_DUP_ENTRY ada di `cause`.
+ * Telusuri rantai `cause` supaya deteksi tidak bergantung pada teks pesan.
+ */
+function isDuplicateEntry(e: unknown): boolean {
+  for (let cur: unknown = e; cur && typeof cur === "object"; cur = (cur as { cause?: unknown }).cause) {
+    if ((cur as { code?: unknown }).code === "ER_DUP_ENTRY") return true;
+  }
+  return false;
+}
+
 export function orderRoutes(deps: AppDeps): Hono {
   const db = drizzle(deps.pool, { schema, mode: "default" });
 
@@ -92,8 +103,7 @@ export function orderRoutes(deps: AppDeps): Hono {
           .limit(1);
         return c.json({ code: row?.code }, 201);
       } catch (e) {
-        const msg = String(e);
-        if (msg.includes("ER_DUP_ENTRY") && attempt < 2) continue; // kode tabrakan, coba lagi
+        if (isDuplicateEntry(e) && attempt < 2) continue; // kode tabrakan, coba lagi
         throw e;
       }
     }
