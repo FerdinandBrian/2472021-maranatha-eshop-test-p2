@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { setupTestDb, getTestPool, teardownTestDb } from "./setup";
+import { setupTestDb, getTestPool, teardownTestDb, type Rows } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
 import type { Env } from "../src/env";
@@ -67,7 +67,7 @@ describe("admin orders (auth guard)", () => {
 describe("POST /api/admin/orders/:id/approve", () => {
   test("approve pending -> paid, paidAt set, stock decremented", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     const p = products[0]!;
     const orderId = await insertOrder(p.id, 2, "Kaos Test", 85000);
 
@@ -79,14 +79,14 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res.json()) as { status: string };
     expect(body.status).toBe("paid");
 
-    const [[order]] = await pool.query<[{ status: string; paid_at: Date | null }[]]>(
+    const [[order]] = await pool.query<Rows<{ status: string; paid_at: Date | null }>>(
       "SELECT status, paid_at FROM orders WHERE id = ?",
       [orderId]
     );
     expect(order!.status).toBe("paid");
     expect(order!.paid_at).not.toBeNull();
 
-    const [[after]] = await pool.query<[{ stock: number }[]]>(
+    const [[after]] = await pool.query<Rows<{ stock: number }>>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
@@ -95,14 +95,14 @@ describe("POST /api/admin/orders/:id/approve", () => {
 
   test("second approve -> 409 INVALID_STATE, stock unchanged", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     const p = products[0]!;
     const orderId = await insertOrder(p.id, 1, "Kaos Test", 85000);
     await app.request(`/api/admin/orders/${orderId}/approve`, {
       method: "POST",
       headers: { cookie },
     });
-    const [[before]] = await pool.query<[{ stock: number }[]]>(
+    const [[before]] = await pool.query<Rows<{ stock: number }>>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
@@ -115,7 +115,7 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res2.json()) as { error: string };
     expect(body.error).toBe("INVALID_STATE");
 
-    const [[after]] = await pool.query<[{ stock: number }[]]>(
+    const [[after]] = await pool.query<Rows<{ stock: number }>>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
@@ -124,7 +124,7 @@ describe("POST /api/admin/orders/:id/approve", () => {
 
   test("approve when stock insufficient -> 409 OUT_OF_STOCK, stays pending", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     const p = products[0]!;
     const orderId = await insertOrder(p.id, p.stock + 5, "Kaos Test", 85000);
 
@@ -136,7 +136,7 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe("OUT_OF_STOCK");
 
-    const [[order]] = await pool.query<[{ status: string }[]]>(
+    const [[order]] = await pool.query<Rows<{ status: string }>>(
       "SELECT status FROM orders WHERE id = ?",
       [orderId]
     );
@@ -156,7 +156,7 @@ describe("POST /api/admin/orders/:id/approve", () => {
 describe("POST /api/admin/orders/:id/cancel", () => {
   test("cancel pending -> cancelled", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     const orderId = await insertOrder(products[0]!.id, 1, "Kaos Test", 85000);
     const res = await app.request(`/api/admin/orders/${orderId}/cancel`, {
       method: "POST",
@@ -169,7 +169,7 @@ describe("POST /api/admin/orders/:id/cancel", () => {
 
   test("cancel paid -> 409 INVALID_STATE", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     const orderId = await insertOrder(products[0]!.id, 1, "Kaos Test", 85000);
     await app.request(`/api/admin/orders/${orderId}/approve`, {
       method: "POST",
@@ -186,7 +186,7 @@ describe("POST /api/admin/orders/:id/cancel", () => {
 describe("GET /api/admin/orders", () => {
   test("list includes email/phone, filter by status", async () => {
     const app = buildApp({ pool, env });
-    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const [products] = await pool.query<Rows<ProductRow>>("SELECT id, stock FROM products LIMIT 1");
     await insertOrder(products[0]!.id, 1, "Kaos Test", 85000);
 
     const res = await app.request("/api/admin/orders?status=pending", {

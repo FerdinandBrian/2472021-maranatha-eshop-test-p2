@@ -1,4 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
+// SvelteKit 3: tipe hook pindah ke '@sveltejs/kit/hooks'
+import type { Handle } from '@sveltejs/kit/hooks';
 
 // Reverse proxy /api/* ke API internal (dev: vite proxy; prod: di sini).
 // Cookie diteruskan utuh, termasuk httpOnly (admin/member session).

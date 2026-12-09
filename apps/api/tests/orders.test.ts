@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, afterEach, spyOn } from "bun:test";
 import type { Pool } from "mysql2/promise";
 import { createPool } from "mysql2/promise";
-import { setupTestDb, getTestPool, teardownTestDb, resetToSeed } from "./setup";
+import { setupTestDb, getTestPool, teardownTestDb, resetToSeed, type Rows } from "./setup";
 import { buildApp } from "../src/app";
 import { memberToken, MEMBER_COOKIE } from "../src/lib/member-session";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
@@ -36,7 +36,7 @@ const env: Env = {
 type ProductRow = { id: number; name: string; price: number; stock: number; is_active: number };
 
 async function getProducts(): Promise<ProductRow[]> {
-  const [rows] = await pool.query<ProductRow[]>(
+  const [rows] = await pool.query<Rows<ProductRow>>(
     "SELECT id, name, price, stock, is_active FROM products ORDER BY id"
   );
   return rows;
@@ -120,7 +120,7 @@ describe("POST /api/orders", () => {
       }),
     });
     expect(res.status).toBe(201);
-    const [rows] = await pool.query<{ member_id: number | null }[]>(
+    const [rows] = await pool.query<Rows<{ member_id: number | null }>>(
       "SELECT member_id FROM orders ORDER BY id DESC LIMIT 1"
     );
     expect(rows[0]!.member_id).toBe(demoId);
@@ -212,7 +212,7 @@ function postOrder(app: ReturnType<typeof buildApp>, body: unknown, headers: Rec
 }
 
 async function memberIdOfOrder(code: string): Promise<number | null> {
-  const [rows] = await pool.query<{ member_id: number | null }[]>(
+  const [rows] = await pool.query<Rows<{ member_id: number | null }>>(
     "SELECT member_id FROM orders WHERE code = ?",
     [code]
   );
@@ -253,7 +253,7 @@ describe("POST /api/orders — kode order tabrakan (ER_DUP_ENTRY)", () => {
     }
 
     // order lama tidak tertimpa; order baru lengkap dengan item-nya
-    const [rows] = await pool.query<{ code: string; customer_name: string; items: number }[]>(
+    const [rows] = await pool.query<Rows<{ code: string; customer_name: string; items: number }>>(
       "SELECT o.code, o.customer_name, (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id) AS items FROM orders o ORDER BY o.code"
     );
     expect(rows.map((r) => [r.code, r.customer_name, Number(r.items)])).toEqual([
@@ -282,7 +282,7 @@ describe("POST /api/orders — kode order tabrakan (ER_DUP_ENTRY)", () => {
       spy.mockRestore();
     }
 
-    const [[count]] = await pool.query<[{ c: number }[]]>("SELECT COUNT(*) AS c FROM orders");
+    const [[count]] = await pool.query<Rows<{ c: number }>>("SELECT COUNT(*) AS c FROM orders");
     expect(Number(count!.c)).toBe(1);
   });
 });
@@ -382,7 +382,7 @@ describe("POST /api/orders — batas validasi", () => {
     const app = buildApp({ pool, env });
     const p = (await getProducts())[0]!;
     await postOrder(app, { ...validCustomer, items: [{ productId: p.id, qty: 100 }] });
-    const [[count]] = await pool.query<[{ c: number }[]]>("SELECT COUNT(*) AS c FROM orders");
+    const [[count]] = await pool.query<Rows<{ c: number }>>("SELECT COUNT(*) AS c FROM orders");
     expect(Number(count!.c)).toBe(0);
   });
 });
@@ -406,7 +406,7 @@ describe("tanggal createdAt/paidAt berupa ISO string", () => {
     expect(pending.paidAt).toBeNull();
 
     // approve lewat admin
-    const [[row]] = await pool.query<[{ id: number }[]]>("SELECT id FROM orders WHERE code = ?", [code]);
+    const [[row]] = await pool.query<Rows<{ id: number }>>("SELECT id FROM orders WHERE code = ?", [code]);
     const approve = await app.request(`/api/admin/orders/${row!.id}/approve`, {
       method: "POST",
       headers: { cookie: adminCookie },

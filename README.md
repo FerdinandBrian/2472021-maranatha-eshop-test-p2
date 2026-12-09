@@ -1,5 +1,7 @@
 # Maranatha — Toko Online Sederhana
 
+[![CI](https://github.com/FerdinandBrian/2472021-maranatha-eshop-test-p2/actions/workflows/ci.yml/badge.svg)](https://github.com/FerdinandBrian/2472021-maranatha-eshop-test-p2/actions/workflows/ci.yml)
+
 Toko online contoh untuk belajar full-stack development:
 
 - **Backend**: Hono (API) + MySQL via Drizzle ORM — port `8787`

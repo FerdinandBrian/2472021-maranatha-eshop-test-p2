@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { setupTestDb, getTestPool, teardownTestDb, resetToSeed } from "./setup";
+import { setupTestDb, getTestPool, teardownTestDb, resetToSeed, type Rows } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
 import { createS3Presigner, type UploadPresigner } from "../src/lib/s3";
@@ -123,7 +123,7 @@ describe("admin products CRUD", () => {
       body: JSON.stringify({ price: 88000, stock: 3, isActive: false }),
     });
     expect(res.status).toBe(200);
-    const [[row]] = await pool.query<[{ price: number; stock: number; is_active: number }[]]>(
+    const [[row]] = await pool.query<Rows<{ price: number; stock: number; is_active: number }>>(
       "SELECT price, stock, is_active FROM products WHERE id = ?",
       [id]
     );
@@ -291,6 +291,18 @@ describe("admin products → tampilan publik", () => {
 });
 
 describe("POST /api/admin/uploads/presign", () => {
+  test("tanpa `uploads` di deps (seperti src/index.ts) → pakai presigner S3 default", async () => {
+    const app = buildApp({ pool, env });
+    const res = await app.request("/api/admin/uploads/presign", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ filename: "a.png", contentType: "image/png" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { publicUrl: string };
+    expect(body.publicUrl.startsWith(`${env.s3PublicBaseUrl}/products/`)).toBe(true);
+  });
+
   test("rejects non-whitelisted content type", async () => {
     const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
     const res = await app.request("/api/admin/uploads/presign", {

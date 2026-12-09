@@ -1,5 +1,8 @@
-import type { Pool } from "mysql2/promise";
+import type { Pool, RowDataPacket } from "mysql2/promise";
 import { createPool } from "mysql2/promise";
+
+/** Tipe hasil SELECT untuk `pool.query<Rows<T>>(...)` — mysql2 mewajibkan RowDataPacket. */
+export type Rows<T> = (T & RowDataPacket)[];
 import { runMigrations } from "../src/db/migrate";
 import { seed } from "../src/seed";
 
@@ -26,7 +29,7 @@ export async function resetToSeed(): Promise<number> {
   await pool.query("DELETE FROM products");
   await pool.query("DELETE FROM members");
   await seed();
-  const [rows] = await pool.query<{ id: number }[]>(
+  const [rows] = await pool.query<Rows<{ id: number }>>(
     "SELECT id FROM members WHERE email = 'demo@maranatha.dev'"
   );
   return rows[0]!.id;

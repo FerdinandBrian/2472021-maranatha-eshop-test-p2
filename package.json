@@ -7,7 +7,8 @@
     "build": "bun run --filter '*' build",
     "test": "bun test apps/api/tests",
     "db:migrate": "bun run --filter api db:migrate",
-    "db:seed": "bun run --filter api db:seed"
+    "db:seed": "bun run --filter api db:seed",
+    "typecheck": "bun run --filter api typecheck"
   },
   "engines": {
     "bun": ">=1.1"
