@@ -17,3 +17,8 @@ b. Teknologi
 5. Runtime dan package manager: Bun (sekaligus test runner bun:test)
 6. Storage: S3/MinIO 
 7. Docker: menjalankan MySQL dev (3306) dan test (3308), MinIO, dan deploy api+web
+
+c. Kendala yang saya alami
+1. Saat bun test ada 1 test yang gagal yaitu (db.test.ts) yang disebabkan karena data produk sisa dari admin-product.test.ts. File test yang dijalankan berurutan sesuai dengan abjad dan db yang sama. Solusi yang dicoba adalah me-reset container lalu jalankan test secara terpisah dan bun test --randomize --seed 2 yang akhirnya lolos test (42/42)
+2. Test gagal semua jika dijalankan saat container berstatus "healthy". Solusi yang dicoba adalah menunggu sekitar 15-20 detik
+3. Test harus dijalankan di foldear apps/api, bukan dari root
